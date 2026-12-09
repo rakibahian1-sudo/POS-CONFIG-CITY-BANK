@@ -174,6 +174,7 @@ main{grid-template-columns:360px minmax(0,1fr)}
     </div>
     <div class="tw"><table><thead><tr><th>#</th><th>TID</th><th>MID</th><th>SIM</th><th>Port</th><th>QR</th><th>Limit (paisa)</th><th>Parfile</th><th>EMI &amp; tenure</th><th>Standard features</th><th></th></tr></thead>
     <tbody id="tbody"><tr><td colspan="11" class="empty">No data yet. Load your Excel file to see each terminal here.</td></tr></tbody></table></div>
+    <div id="colAuto" style="margin-top:14px"></div>
   </section>
 
   <section class="card slipbox">
@@ -345,6 +346,26 @@ const featText=row=>$('specCol').value?specText(row).replace(/\s+/g,' '):'';
 function featList(row,pk){if(pk!=='std')return[];const t=featText(row);return FEATS.filter(f=>f.re.test(t,row))}
 function feat(lines,row,pk){const fl=featList(row,pk);if(!fl.length)return lines;const t=featText(row);
   return lines.map(l=>{fl.forEach(f=>{if(l.startsWith(f.line))l=f.fn?f.fn(l,t,row):setFlags(l,f.on)});return l})}
+/* ---- any extra Excel column named like a parfile flag is applied automatically (e.g. MERCHANT COPY, CUSTOMER COPY, PRE AUTH, LOUNGE ACCESS) ---- */
+const nk=x=>String(x).toUpperCase().replace(/[^A-Z0-9]/g,'');
+const COLFLAGS=['MERCHANTCOPY']; /* only these parfile flags are read from Excel columns; add a name here to enable another */
+const FLAGLINES=['TXN','PMTTYP','SLIPPRINT','PRINTLOGO','EXPMASKING','PANMASKING','OTHERS','SUPPORTBIN'];
+const mappedSet=()=>new Set(['tidCol','midCol','dbaCol','addrCol','simCol','portCol','specCol','qrCol','limitCol'].map(i=>$(i).value).filter(Boolean));
+function flagIndex(lines){const ix={};lines.forEach(l=>{const p=l.split(':')[0];if(!FLAGLINES.includes(p))return;
+  l.split(':').slice(1).forEach(seg=>{const m=seg.match(/^([^=]+)=(.*)$/);if(m&&COLFLAGS.includes(nk(m[1]))&&!ix[nk(m[1])])ix[nk(m[1])]={line:p,name:m[1]}})});return ix}
+const FALSY=/^(NO|N|0|OFF|FALSE|DISABLE|DISABLED|NIL|NONE)$/i;
+function flagVal(v,cur){if(/^[01]$/.test(cur))return FALSY.test(v)?'0':'1';
+  v=v.replace(/[:\r\n]/g,' ').trim();return(/^\d+$/.test(cur)&&!/^\d+$/.test(v))?cur:v}
+function colFlags(lines,row){
+  const ix=flagIndex(lines),used=mappedSet(),ch=[];
+  Object.keys(row).forEach(h=>{if(used.has(h))return;const f=ix[nk(h)],v=String(row[h]).trim();if(f&&v&&!/^(-+|NA|N\/A)$/i.test(v))ch.push({f,v})});
+  if(!ch.length)return lines;
+  return lines.map(l=>{const p=l.split(':')[0],mine=ch.filter(c=>c.f.line===p);if(!mine.length)return l;
+    return l.split(':').map(seg=>{const m=seg.match(/^([^=]+)=(.*)$/);if(!m)return seg;const c=mine.find(c=>nk(c.f.name)===nk(m[1]));return c?m[1]+'='+flagVal(c.v,m[2]):seg}).join(':')})}
+function paintCols(){const el=$('colAuto');if(!raw.length){el.innerHTML='';return}
+  const used=mappedSet(),hits=[];
+  Object.keys(raw[0]).forEach(h=>{if(used.has(h))return;for(const k in P){const f=flagIndex(P[k].text.split('\n'))[nk(h)];if(f){hits.push(`<span class="chip" style="--c:var(--aqua)">${esc(h)} → ${f.line} · ${esc(f.name)}</span>`);return}}});
+  el.innerHTML=hits.length?'<div class="tag" style="margin-bottom:6px">Applied from your Excel (YES = on, NO = off, blank = unchanged)</div><div class="chips">'+hits.join('')+'</div>':'<div class="tag">Merchant Copy column: not found. A column named MERCHANT COPY (YES = on, NO = off) is applied automatically.</div>'}
 function build(row){
   const tid=val(row,'tidCol')||'18037816',mid=fmtMID(val(row,'midCol'));
   const{m1,m2,L}=layout(val(row,'dbaCol'),val(row,'addrCol'));
@@ -359,7 +380,7 @@ function build(row){
     if(l.startsWith('TXN:'))return l.replace(/:EMI=\d/,':EMI='+e.on);
     if(l.startsWith('LIMIT:')&&e.on)return l.replace(/:[\d,]+$/,':'+e.ten);
     return l});
-  return applyRules(feat(out,row,pk),row,{tid,mid,profile:pk,emi:e,sim:s.name,port,dba:val(row,'dbaCol'),addr:val(row,'addrCol')}).join('\r\n')}
+  return applyRules(colFlags(feat(out,row,pk),row),row,{tid,mid,profile:pk,emi:e,sim:s.name,port,dba:val(row,'dbaCol'),addr:val(row,'addrCol')}).join('\r\n')}
 function applyRules(lines,row,ctx){
   for(const r of RULES){if(!r.on||r.kind!=='patch')continue;
     try{const f=r.fn||(r.fn=new Function('lines','row','ctx','idx',r.code));
@@ -371,14 +392,14 @@ function applyRules(lines,row,ctx){
 /* ---------- UI ---------- */
 function updateTable(){
   const tb=$('tbody');
-  if(!raw.length){tb.innerHTML='<tr><td colspan="11" class="empty">No data yet. Load your Excel file to see each terminal here.</td></tr>';$('chips').innerHTML='<span class="chip">Data table (0)</span>';paintStats(null);return}
+  if(!raw.length){tb.innerHTML='<tr><td colspan="11" class="empty">No data yet. Load your Excel file to see each terminal here.</td></tr>';$('chips').innerHTML='<span class="chip">Data table (0)</span>';paintStats(null);paintCols();return}
   const cnt={std:0,onus:0,amex:0};
   tb.innerHTML=raw.map((r,i)=>{const p=profile(r),e=emi(r);cnt[p.key]++;
     return `<tr class="${i===act?'act':''}"><td>${i+1}</td><td class="mono">${esc(val(r,'tidCol'))}</td><td class="mono">${$('midCol').value?fmtMID(val(r,'midCol')):''}</td><td>${esc(sim(r).name)}</td><td>${esc(val(r,'portCol')||'2450')}</td><td>${qrCol(r)?`<span class="chip" style="--c:var(--gold)">YES</span>`:'<span class="off">-</span>'}</td><td class="mono">${limitCol(r)?`<span class="${p.key==='std'?'on':'off'}">${limitCol(r)}</span>`:'<span class="off">-</span>'}</td>
     <td><span class="chip" style="--c:${PR[p.key].c}">${PR[p.key].n}${p.clash?' ⚠':''}</span></td>
     <td>${e.on?`<span class="on">ON (${e.ten})</span>`:'<span class="off">OFF</span>'}</td><td>${featList(r,p.key).map(f=>`<span class="chip" style="--c:var(--gold)">${f.lb}</span>`).join(' ')||'<span class="off">-</span>'}</td><td><button class="btn g" data-v="${i}">View</button></td></tr>`}).join('');
   $('chips').innerHTML=`<span class="chip">${raw.length} terminals</span>`+Object.keys(PR).filter(k=>cnt[k]).map(k=>`<span class="chip" style="--c:${PR[k].c}">${cnt[k]} ${PR[k].n}</span>`).join('');
-  paintStats(cnt);preview(Math.min(act,raw.length-1));
+  paintStats(cnt);paintCols();preview(Math.min(act,raw.length-1));
 }
 function paintStats(c){const f=(n,l,col)=>`<div class="tile" style="--c:${col}"><b>${n}</b><span>${l}</span></div>`;
   $('stats').innerHTML=f(raw.length,'Terminals loaded','var(--gold)')+f(c?c.std:0,'Standard parfile','var(--teal)')+f(c?c.onus:0,'ON-US only','var(--violet)')+f(c?c.amex:0,'AMEX only','var(--blue)')}
