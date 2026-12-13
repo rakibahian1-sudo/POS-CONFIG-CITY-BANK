@@ -158,6 +158,7 @@ main{grid-template-columns:360px minmax(0,1fr)}
     <div class="f"><label>Special Functionality * (picks the parfile + EMI)</label><select id="specCol"></select></div>
     <div class="f"><label>QR column (any value except No/blank turns QR Sale on)</label><select id="qrCol"></select></div>
     <div class="f"><label>Limit column (e.g. 19,99,999.99 or 199999999)</label><select id="limitCol"></select></div>
+    <div class="f"><label>Merchant Copy column (YES = merchant copy OFF, blank = ON)</label><select id="mcCol"></select></div>
   </details></section>
 </div>
 
@@ -172,8 +173,8 @@ main{grid-template-columns:360px minmax(0,1fr)}
       <div class="chips" id="chips"><span class="chip">Data table (0)</span></div>
       <button class="btn go" id="zipBtn">Download ZIP (.txt configs)</button>
     </div>
-    <div class="tw"><table><thead><tr><th>#</th><th>TID</th><th>MID</th><th>SIM</th><th>Port</th><th>QR</th><th>Limit (paisa)</th><th>Parfile</th><th>EMI &amp; tenure</th><th>Standard features</th><th></th></tr></thead>
-    <tbody id="tbody"><tr><td colspan="11" class="empty">No data yet. Load your Excel file to see each terminal here.</td></tr></tbody></table></div>
+    <div class="tw"><table><thead><tr><th>#</th><th>TID</th><th>MID</th><th>SIM</th><th>Port</th><th>QR</th><th>Limit (paisa)</th><th>Merchant copy</th><th>Parfile</th><th>EMI &amp; tenure</th><th>Standard features</th><th></th></tr></thead>
+    <tbody id="tbody"><tr><td colspan="12" class="empty">No data yet. Load your Excel file to see each terminal here.</td></tr></tbody></table></div>
     <div id="colAuto" style="margin-top:14px"></div>
   </section>
 
@@ -259,9 +260,9 @@ function processFile(file){
   rd.readAsArrayBuffer(file);
 }
 function populate(hd){
-  const map={tidCol:['TID'],midCol:['MID'],dbaCol:['DBA NAME','DBA'],addrCol:['ADDRESS'],simCol:['SIM CARRIER','SIM'],portCol:['PORT NUMBER','PORT'],specCol:['SPECIAL FUNCTIONALITY','EMI','FUNCTIONALITY'],qrCol:['QR','QR SALE','QR CODE'],limitCol:['LIMIT','TXN LIMIT','TRANSACTION LIMIT','LIMIT AMOUNT']};
+  const map={tidCol:['TID'],midCol:['MID'],dbaCol:['DBA NAME','DBA'],addrCol:['ADDRESS'],simCol:['SIM CARRIER','SIM'],portCol:['PORT NUMBER','PORT'],specCol:['SPECIAL FUNCTIONALITY','EMI','FUNCTIONALITY'],qrCol:['QR','QR SALE','QR CODE'],limitCol:['LIMIT','TXN LIMIT','TRANSACTION LIMIT','LIMIT AMOUNT'],mcCol:['MERCHANT COPY','MERCHANTCOPY']};
   for(const id in map){const s=$(id);s.innerHTML='<option value="">-- Select --</option>'+hd.map(h=>`<option value="${esc(h)}">${esc(h)}</option>`).join('');
-    const m=hd.find(h=>map[id].includes(h.toUpperCase()))||(id==='qrCol'?hd.find(h=>/QR/i.test(h)):id==='limitCol'?hd.find(h=>/LIMIT/i.test(h)):undefined);if(m)s.value=m;s.onchange=updateTable}
+    const m=hd.find(h=>map[id].includes(h.toUpperCase()))||(id==='qrCol'?hd.find(h=>/QR/i.test(h)):id==='limitCol'?hd.find(h=>/LIMIT/i.test(h)):id==='mcCol'?hd.find(h=>/MERCHANT\s*COPY/i.test(h)):undefined);if(m)s.value=m;s.onchange=updateTable}
 }
 
 /* ---------- Row logic ---------- */
@@ -346,26 +347,13 @@ const featText=row=>$('specCol').value?specText(row).replace(/\s+/g,' '):'';
 function featList(row,pk){if(pk!=='std')return[];const t=featText(row);return FEATS.filter(f=>f.re.test(t,row))}
 function feat(lines,row,pk){const fl=featList(row,pk);if(!fl.length)return lines;const t=featText(row);
   return lines.map(l=>{fl.forEach(f=>{if(l.startsWith(f.line))l=f.fn?f.fn(l,t,row):setFlags(l,f.on)});return l})}
-/* ---- any extra Excel column named like a parfile flag is applied automatically (e.g. MERCHANT COPY, CUSTOMER COPY, PRE AUTH, LOUNGE ACCESS) ---- */
-const nk=x=>String(x).toUpperCase().replace(/[^A-Z0-9]/g,'');
-const COLFLAGS=['MERCHANTCOPY']; /* only these parfile flags are read from Excel columns; add a name here to enable another */
-const FLAGLINES=['TXN','PMTTYP','SLIPPRINT','PRINTLOGO','EXPMASKING','PANMASKING','OTHERS','SUPPORTBIN'];
-const mappedSet=()=>new Set(['tidCol','midCol','dbaCol','addrCol','simCol','portCol','specCol','qrCol','limitCol'].map(i=>$(i).value).filter(Boolean));
-function flagIndex(lines){const ix={};lines.forEach(l=>{const p=l.split(':')[0];if(!FLAGLINES.includes(p))return;
-  l.split(':').slice(1).forEach(seg=>{const m=seg.match(/^([^=]+)=(.*)$/);if(m&&COLFLAGS.includes(nk(m[1]))&&!ix[nk(m[1])])ix[nk(m[1])]={line:p,name:m[1]}})});return ix}
-const FALSY=/^(NO|N|0|OFF|FALSE|DISABLE|DISABLED|NIL|NONE)$/i;
-function flagVal(v,cur){if(/^[01]$/.test(cur))return FALSY.test(v)?'0':'1';
-  v=v.replace(/[:\r\n]/g,' ').trim();return(/^\d+$/.test(cur)&&!/^\d+$/.test(v))?cur:v}
-function colFlags(lines,row){
-  const ix=flagIndex(lines),used=mappedSet(),ch=[];
-  Object.keys(row).forEach(h=>{if(used.has(h))return;const f=ix[nk(h)],v=String(row[h]).trim();if(f&&v&&!/^(-+|NA|N\/A)$/i.test(v))ch.push({f,v})});
-  if(!ch.length)return lines;
-  return lines.map(l=>{const p=l.split(':')[0],mine=ch.filter(c=>c.f.line===p);if(!mine.length)return l;
-    return l.split(':').map(seg=>{const m=seg.match(/^([^=]+)=(.*)$/);if(!m)return seg;const c=mine.find(c=>nk(c.f.name)===nk(m[1]));return c?m[1]+'='+flagVal(c.v,m[2]):seg}).join(':')})}
+/* ---- Merchant Copy column: YES (anything except blank / No) turns SLIPPRINT MERCHANTCOPY off; blank leaves it on ---- */
+const mcOff=row=>{const v=val(row,'mcCol').toUpperCase();return !!v&&!/^(NO|N|0|NIL|NA|N\/A|NONE|FALSE|-+)$/.test(v)};
+const mcApply=(lines,row)=>mcOff(row)?lines.map(l=>l.startsWith('SLIPPRINT:')?l.replace(/:MERCHANTCOPY=\d/,':MERCHANTCOPY=0'):l):lines;
 function paintCols(){const el=$('colAuto');if(!raw.length){el.innerHTML='';return}
-  const used=mappedSet(),hits=[];
-  Object.keys(raw[0]).forEach(h=>{if(used.has(h))return;for(const k in P){const f=flagIndex(P[k].text.split('\n'))[nk(h)];if(f){hits.push(`<span class="chip" style="--c:var(--aqua)">${esc(h)} → ${f.line} · ${esc(f.name)}</span>`);return}}});
-  el.innerHTML=hits.length?'<div class="tag" style="margin-bottom:6px">Applied from your Excel (YES = on, NO = off, blank = unchanged)</div><div class="chips">'+hits.join('')+'</div>':'<div class="tag">Merchant Copy column: not found. A column named MERCHANT COPY (YES = on, NO = off) is applied automatically.</div>'}
+  if(!$('mcCol').value){el.innerHTML='<div class="tag">Merchant Copy column: not selected. Pick it in Column mapping (a column named MERCHANT COPY is selected automatically).</div>';return}
+  const n=raw.filter(r=>mcOff(r)).length;
+  el.innerHTML=`<div class="tag" style="margin-bottom:6px">Merchant Copy column (YES = OFF, blank = ON)</div><div class="chips"><span class="chip" style="--c:var(--aqua)">${esc($('mcCol').value)} → SLIPPRINT · MERCHANTCOPY</span><span class="chip" style="--c:var(--gold)">${n} terminal${n===1?'':'s'} OFF</span><span class="chip">${raw.length-n} ON</span></div>`}
 function build(row){
   const tid=val(row,'tidCol')||'18037816',mid=fmtMID(val(row,'midCol'));
   const{m1,m2,L}=layout(val(row,'dbaCol'),val(row,'addrCol'));
@@ -380,7 +368,7 @@ function build(row){
     if(l.startsWith('TXN:'))return l.replace(/:EMI=\d/,':EMI='+e.on);
     if(l.startsWith('LIMIT:')&&e.on)return l.replace(/:[\d,]+$/,':'+e.ten);
     return l});
-  return applyRules(colFlags(feat(out,row,pk),row),row,{tid,mid,profile:pk,emi:e,sim:s.name,port,dba:val(row,'dbaCol'),addr:val(row,'addrCol')}).join('\r\n')}
+  return applyRules(mcApply(feat(out,row,pk),row),row,{tid,mid,profile:pk,emi:e,sim:s.name,port,dba:val(row,'dbaCol'),addr:val(row,'addrCol')}).join('\r\n')}
 function applyRules(lines,row,ctx){
   for(const r of RULES){if(!r.on||r.kind!=='patch')continue;
     try{const f=r.fn||(r.fn=new Function('lines','row','ctx','idx',r.code));
@@ -392,10 +380,10 @@ function applyRules(lines,row,ctx){
 /* ---------- UI ---------- */
 function updateTable(){
   const tb=$('tbody');
-  if(!raw.length){tb.innerHTML='<tr><td colspan="11" class="empty">No data yet. Load your Excel file to see each terminal here.</td></tr>';$('chips').innerHTML='<span class="chip">Data table (0)</span>';paintStats(null);paintCols();return}
+  if(!raw.length){tb.innerHTML='<tr><td colspan="12" class="empty">No data yet. Load your Excel file to see each terminal here.</td></tr>';$('chips').innerHTML='<span class="chip">Data table (0)</span>';paintStats(null);paintCols();return}
   const cnt={std:0,onus:0,amex:0};
   tb.innerHTML=raw.map((r,i)=>{const p=profile(r),e=emi(r);cnt[p.key]++;
-    return `<tr class="${i===act?'act':''}"><td>${i+1}</td><td class="mono">${esc(val(r,'tidCol'))}</td><td class="mono">${$('midCol').value?fmtMID(val(r,'midCol')):''}</td><td>${esc(sim(r).name)}</td><td>${esc(val(r,'portCol')||'2450')}</td><td>${qrCol(r)?`<span class="chip" style="--c:var(--gold)">YES</span>`:'<span class="off">-</span>'}</td><td class="mono">${limitCol(r)?`<span class="${p.key==='std'?'on':'off'}">${limitCol(r)}</span>`:'<span class="off">-</span>'}</td>
+    return `<tr class="${i===act?'act':''}"><td>${i+1}</td><td class="mono">${esc(val(r,'tidCol'))}</td><td class="mono">${$('midCol').value?fmtMID(val(r,'midCol')):''}</td><td>${esc(sim(r).name)}</td><td>${esc(val(r,'portCol')||'2450')}</td><td>${qrCol(r)?`<span class="chip" style="--c:var(--gold)">YES</span>`:'<span class="off">-</span>'}</td><td class="mono">${limitCol(r)?`<span class="${p.key==='std'?'on':'off'}">${limitCol(r)}</span>`:'<span class="off">-</span>'}</td><td>${mcOff(r)?'<span class="off">OFF</span>':'<span class="on">ON</span>'}</td>
     <td><span class="chip" style="--c:${PR[p.key].c}">${PR[p.key].n}${p.clash?' ⚠':''}</span></td>
     <td>${e.on?`<span class="on">ON (${e.ten})</span>`:'<span class="off">OFF</span>'}</td><td>${featList(r,p.key).map(f=>`<span class="chip" style="--c:var(--gold)">${f.lb}</span>`).join(' ')||'<span class="off">-</span>'}</td><td><button class="btn g" data-v="${i}">View</button></td></tr>`}).join('');
   $('chips').innerHTML=`<span class="chip">${raw.length} terminals</span>`+Object.keys(PR).filter(k=>cnt[k]).map(k=>`<span class="chip" style="--c:${PR[k].c}">${cnt[k]} ${PR[k].n}</span>`).join('');
@@ -438,7 +426,7 @@ function renderRules(){$('rules').innerHTML=RULES.length?'<div class="tag">AI fi
 $('rules').addEventListener('click',e=>{const d=e.target.closest('[data-rd]'),t=e.target.closest('[data-rt]');
   if(d)RULES=RULES.filter(r=>r.id!==d.dataset.rd);else if(t)RULES.find(r=>r.id===t.dataset.rt).on=t.checked;else return;
   saveRules();renderRules();updateTable()});
-const MAPIDS=['tidCol','midCol','dbaCol','addrCol','simCol','portCol','specCol','qrCol','limitCol'];
+const MAPIDS=['tidCol','midCol','dbaCol','addrCol','simCol','portCol','specCol','qrCol','limitCol','mcCol'];
 function aiContext(){
   const sc=$('specCol').value,clip=s=>s.length>140?s.slice(0,140)+'…(+'+(s.length-140)+' chars)':s,map={};
   MAPIDS.forEach(i=>map[i]=$(i).value);
