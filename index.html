@@ -271,10 +271,11 @@ const fmtMID=m=>{const c=String(m||'').replace(/\D/g,'');return c?c.padStart(15,
 function sim(row){const v=val(row,'simCol').toUpperCase();let gp=0,robi=0,bl=0,o=0;
   if(v.includes('ROBI'))robi=1;else if(v.includes('BL')||v.includes('BANGLALINK'))bl=1;else if(v.includes('GP')||v.includes('GRAMEEN')||v==='')gp=1;else o=1;
   return{gp,robi,bl,o,name:v||'GP (default)'}}
-function ipbin(port){const p=String(port).trim(),fwd=p==='2400'||p==='2300';
+/* 4th IP pair = the IPs of the SIM that is =1 in SIMBIN (Banglalink / Grameenphone / Robi); Others keeps 172.31.1.43 */
+function ipbin(port,sm){const p=String(port).trim(),fwd=p==='2400'||p==='2300';
   const pr=p==='2400'?[2400,2450]:p==='2300'?[2300,2350]:p==='2350'?[2350,2300]:[2450,2400];
   const s=[['192.168.95.7','192.168.95.8'],['192.168.95.102','192.168.95.103'],['192.168.94.251','192.168.94.252']].map(([a,b])=>fwd?`IP1=${a},IP2=${b}`:`IP1=${b},IP2=${a}`);
-  s.push('IP1=172.31.1.43,IP2=172.31.1.43');const t=`PORT1=${pr[0]},PORT2=${pr[1]}`;return s.concat([t,t,t,t]).join(':')}
+  s.push(sm&&sm.bl?s[0]:sm&&sm.gp?s[1]:sm&&sm.robi?s[2]:'IP1=172.31.1.43,IP2=172.31.1.43');const t=`PORT1=${pr[0]},PORT2=${pr[1]}`;return s.concat([t,t,t,t]).join(':')}
 function specText(row){return($('specCol').value?String(row[$('specCol').value]||''):Object.values(row).join(' ')).toUpperCase()}
 function emi(row){const t=specText(row);if(!t.includes('ENABLE EMI'))return{on:0,ten:null};
   let ten=ALLT.join(',');const r=t.match(/(\d+)\s*-\s*(\d+)/);
@@ -364,7 +365,7 @@ function build(row){
     if(l.startsWith('TCT:')){let o=l;L.forEach((a,i)=>o=o.replace(new RegExp(`ADDR${i+1}\\(36\\)=[^:]*`),()=>`ADDR${i+1}(36)=${a}`));
       return o.replace(/MERCHANTNAME1\(24\)=[^:]*/,()=>'MERCHANTNAME1(24)='+m1).replace(/MERCHANTNAME2\(28\)=[^:]*/,()=>'MERCHANTNAME2(28)='+m2)}
     if(l.startsWith('SIMBIN:'))return `SIMBIN:BANGLALINK=${s.bl}:GRAMEENPHONE=${s.gp}:ROBI=${s.robi}:OTHERS=${s.o}`;
-    if(l.startsWith('IPBIN:'))return 'IPBIN:'+ipbin(port);
+    if(l.startsWith('IPBIN:'))return 'IPBIN:'+ipbin(port,s);
     if(l.startsWith('TXN:'))return l.replace(/:EMI=\d/,':EMI='+e.on);
     if(l.startsWith('LIMIT:')&&e.on)return l.replace(/:[\d,]+$/,':'+e.ten);
     return l});
