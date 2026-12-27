@@ -173,7 +173,7 @@ main{grid-template-columns:360px minmax(0,1fr)}
       <div class="chips" id="chips"><span class="chip">Data table (0)</span></div>
       <button class="btn go" id="zipBtn">Download ZIP (.txt configs)</button>
     </div>
-    <div class="tw"><table><thead><tr><th>#</th><th>TID</th><th>MID</th><th>SIM</th><th>Port</th><th>QR</th><th>Limit (paisa)</th><th>Merchant copy</th><th>Parfile</th><th>EMI &amp; tenure</th><th>Standard features</th><th></th></tr></thead>
+    <div class="tw"><table><thead><tr><th>#</th><th>TID</th><th>MID</th><th>SIM</th><th>Port</th><th>QR</th><th>Limit (paisa)</th><th>Merchant copy</th><th>Parfile</th><th>EMI &amp; tenure</th><th>Features</th><th></th></tr></thead>
     <tbody id="tbody"><tr><td colspan="12" class="empty">No data yet. Load your Excel file to see each terminal here.</td></tr></tbody></table></div>
     <div id="colAuto" style="margin-top:14px"></div>
   </section>
@@ -330,13 +330,13 @@ function layout(dba,addr){
   if(k<aw.length)L[4]=(L[4]?L[4]+' ':'')+aw.slice(k).join(' ');
   return{m1,m2,L}}
 
-/* ---- Standard-parfile features, read from Special Functionality (applied on top of whatever Standard parfile is loaded) ---- */
+/* ---- Features for ALL profiles (Standard, ON-US, AMEX), read from Special Functionality (applied on top of whatever Standard parfile is loaded) ---- */
 const FEATS=[
  {lb:'Limit 24,999.99',re:/(RESTRICT|UNABLE)[^/]*?24,?999(\.99)?/,line:'LIMIT:',fn:l=>l.replace(/^(LIMIT:[^:]*:[^:]*:[^:]*:)99999999(?=:)/,(m,a)=>a+'2499999')},
  {lb:'Sale Comp',re:/SALE\s*COMP/,line:'TXN:',on:['SALECOMP','SALECOMPOFF']},
  {lb:'Manual key',re:/MANUAL\s*KEY/,line:'PMTTYP:',on:['SALEMANUAL','PREAUTHMANUAL']},
  {lb:'Pre-Auth',re:/PRE[\s-]?AUTH/,line:'TXN:',on:['PREAUTH']},
- {lb:'Tip',re:/TIP\s*OPTION/,line:'TXN:',on:['TIPADJUST','TIPADJUSTOFF','TIPWITHSALE']},
+ {lb:'Tip',re:/TIP\s*OPTION/,line:'TXN:',on:['TIPADJUST','TIPADJUSTOFF','TIPWITHSALE'],also:[{line:'HDT:',fn:l=>l.replace(/(:TK:\d+:)90(?=:)/,(m,a)=>a+'20')}]},
  {lb:'Customer copy',re:/CUSTOMER\s*COPY/,line:'SLIPPRINT:',on:['CUSTOMERCOPY']},
  {lb:'Micro ATM',re:/MICRO\s*ATM/,line:'TXN:',on:['MICRO ATM']},
  {lb:'QR Sale',re:{test:(t,row)=>qrCol(row)},line:'TXN:',on:['QRSALE']},
@@ -345,9 +345,9 @@ function qrCol(row){const v=val(row,'qrCol').toUpperCase();return !!v&&!/^(NO|N|
 function limitCol(row){let v=val(row,'limitCol').replace(/[^\d.]/g,'');if(!v)return null;v=v.replace(/^(\d+)\.(\d*)$/,(m,a,b)=>a+(b+'00').slice(0,2));return /^[1-9]\d{0,11}$/.test(v)?v:null}
 const setFlags=(l,ns)=>ns.reduce((a,n)=>a.replace(new RegExp(':'+n+'=\\d'),':'+n+'=1'),l);
 const featText=row=>$('specCol').value?specText(row).replace(/\s+/g,' '):'';
-function featList(row,pk){if(pk!=='std')return[];const t=featText(row);return FEATS.filter(f=>f.re.test(t,row))}
+function featList(row,pk){const t=featText(row);return FEATS.filter(f=>f.re.test(t,row))}
 function feat(lines,row,pk){const fl=featList(row,pk);if(!fl.length)return lines;const t=featText(row);
-  return lines.map(l=>{fl.forEach(f=>{if(l.startsWith(f.line))l=f.fn?f.fn(l,t,row):setFlags(l,f.on)});return l})}
+  return lines.map(l=>{fl.forEach(f=>{if(l.startsWith(f.line))l=f.fn?f.fn(l,t,row):setFlags(l,f.on);(f.also||[]).forEach(a=>{if(l.startsWith(a.line))l=a.fn(l)})});return l})}
 /* ---- Merchant Copy column: YES (anything except blank / No) turns SLIPPRINT MERCHANTCOPY off; blank leaves it on ---- */
 const mcOff=row=>{const v=val(row,'mcCol').toUpperCase();return !!v&&!/^(NO|N|0|NIL|NA|N\/A|NONE|FALSE|-+)$/.test(v)};
 const mcApply=(lines,row)=>mcOff(row)?lines.map(l=>l.startsWith('SLIPPRINT:')?l.replace(/:MERCHANTCOPY=\d/,':MERCHANTCOPY=0'):l):lines;
@@ -384,7 +384,7 @@ function updateTable(){
   if(!raw.length){tb.innerHTML='<tr><td colspan="12" class="empty">No data yet. Load your Excel file to see each terminal here.</td></tr>';$('chips').innerHTML='<span class="chip">Data table (0)</span>';paintStats(null);paintCols();return}
   const cnt={std:0,onus:0,amex:0};
   tb.innerHTML=raw.map((r,i)=>{const p=profile(r),e=emi(r);cnt[p.key]++;
-    return `<tr class="${i===act?'act':''}"><td>${i+1}</td><td class="mono">${esc(val(r,'tidCol'))}</td><td class="mono">${$('midCol').value?fmtMID(val(r,'midCol')):''}</td><td>${esc(sim(r).name)}</td><td>${esc(val(r,'portCol')||'2450')}</td><td>${qrCol(r)?`<span class="chip" style="--c:var(--gold)">YES</span>`:'<span class="off">-</span>'}</td><td class="mono">${limitCol(r)?`<span class="${p.key==='std'?'on':'off'}">${limitCol(r)}</span>`:'<span class="off">-</span>'}</td><td>${mcOff(r)?'<span class="off">OFF</span>':'<span class="on">ON</span>'}</td>
+    return `<tr class="${i===act?'act':''}"><td>${i+1}</td><td class="mono">${esc(val(r,'tidCol'))}</td><td class="mono">${$('midCol').value?fmtMID(val(r,'midCol')):''}</td><td>${esc(sim(r).name)}</td><td>${esc(val(r,'portCol')||'2450')}</td><td>${qrCol(r)?`<span class="chip" style="--c:var(--gold)">YES</span>`:'<span class="off">-</span>'}</td><td class="mono">${limitCol(r)?`<span class="on">${limitCol(r)}</span>`:'<span class="off">-</span>'}</td><td>${mcOff(r)?'<span class="off">OFF</span>':'<span class="on">ON</span>'}</td>
     <td><span class="chip" style="--c:${PR[p.key].c}">${PR[p.key].n}${p.clash?' ⚠':''}</span></td>
     <td>${e.on?`<span class="on">ON (${e.ten})</span>`:'<span class="off">OFF</span>'}</td><td>${featList(r,p.key).map(f=>`<span class="chip" style="--c:var(--gold)">${f.lb}</span>`).join(' ')||'<span class="off">-</span>'}</td><td><button class="btn g" data-v="${i}">View</button></td></tr>`}).join('');
   $('chips').innerHTML=`<span class="chip">${raw.length} terminals</span>`+Object.keys(PR).filter(k=>cnt[k]).map(k=>`<span class="chip" style="--c:${PR[k].c}">${cnt[k]} ${PR[k].n}</span>`).join('');
